@@ -1,0 +1,16 @@
+# Core dependencies
+numpy>=1.21.0
+scipy>=1.7.0
+h5py>=3.1.0
+yacs>=0.1.8
+astropy>=4.3.0
+tqdm>=4.62.0
+
+# FrankenZ core dependency (needs manual installation)
+# Install from: https://github.com/joshspeagle/frankenz
+# git clone https://github.com/joshspeagle/frankenz.git
+# cd frankenz && pip install -e .
+
+# Optional but recommended
+matplotlib>=3.5.0
+jupyter>=1.0.0
