@@ -1,4 +1,46 @@
 #!/usr/bin/env python
+"""
+Configuration management system for frankenz4DESI.
+
+This module provides a comprehensive configuration system using YACS (Yet Another Configuration System)
+to manage all parameters and settings for the FrankenZ photometric redshift estimation algorithm
+applied to HSC galaxy data.
+
+The configuration system supports:
+- Hierarchical configuration with nested parameter groups
+- Configuration file loading from YAML format
+- Command-line argument override capabilities
+- Default configuration with sensible parameter values
+- Parameter validation and type checking
+
+Key Configuration Groups:
+- DATA: File paths for model, data, and output locations
+- MODEL: Core algorithm parameters (KNN settings, redshift grid, etc.)
+- TRANSFORM: Photometric transformation parameters (luptitude, zero points, etc.)
+- KDTree: Spatial indexing parameters for nearest neighbor search
+- PRIOR: Bayesian prior configuration settings
+- ZGRID: Redshift grid parameters for PDF evaluation
+- PDF: Probability distribution function output settings
+
+Examples
+--------
+>>> from frankenz4DESI.config import get_config
+>>> from argparse import Namespace
+>>> args = Namespace(cfg=None, opts=None, model=None, data=None, output=None)
+>>> config = get_config(args)
+>>> print(config.MODEL.KTREE)
+25
+
+>>> # Override configuration from command line
+>>> args = Namespace(
+...     cfg=None,
+...     opts=['MODEL.KTREE', '30', 'DATA.OUTPUT', './results'],
+...     model=None, data=None, output=None
+... )
+>>> config = get_config(args)
+>>> print(config.MODEL.KTREE)
+30
+"""
 
 import os
 import sys
@@ -74,6 +116,36 @@ _C.TRANSFORM.SKYNOISE = [0.01824022, 0.02636513, 0.03169786, 0.06622622, 0.12619
 
 
 def _update_config_from_file(config, cfg_file):
+    """
+    Update configuration by merging settings from a YAML configuration file.
+    
+    This function recursively processes YAML configuration files, supporting hierarchical
+    configuration inheritance through BASE configuration references. It merges configuration
+    settings from the specified file into the existing configuration node.
+    
+    Parameters
+    ----------
+    config : yacs.config.CfgNode
+        The configuration node to update. This will be modified in-place.
+    cfg_file : str
+        Path to the YAML configuration file to load and merge.
+        
+    Notes
+    -----
+    This function supports configuration inheritance through the BASE key in YAML files,
+    allowing configurations to inherit from other configuration files. Each configuration
+    file in the inheritance chain is processed and merged in order.
+    
+    The function automatically freezes the configuration after merging to prevent
+    accidental modifications.
+    
+    Examples
+    --------
+    >>> config = CN()
+    >>> _update_config_from_file(config, 'config.yaml')
+    >>> print(config.MODEL.KTREE)
+    25
+    """
     config.defrost()
     with open(cfg_file, 'r') as f:
         yaml_cfg = yaml.load(f, Loader=yaml.FullLoader)
@@ -87,6 +159,44 @@ def _update_config_from_file(config, cfg_file):
         config.freeze()
     
 def update_config(config, args):
+    """
+    Update configuration by merging settings from command-line arguments.
+    
+    This function processes command-line arguments and updates the configuration accordingly.
+    It supports three types of configuration updates:
+    1. Configuration file loading (via args.cfg)
+    2. Command-line option overrides (via args.opts)
+    3. Direct argument assignments (via model, data, output attributes)
+    
+    Parameters
+    ----------
+    config : yacs.config.CfgNode
+        The configuration node to update. This will be modified in-place.
+    args : argparse.Namespace or similar
+        Command-line arguments containing configuration override options.
+        Expected attributes:
+        - cfg: Path to YAML configuration file (optional)
+        - opts: List of configuration key-value pairs for overrides (optional)
+        - model: Model file path (optional)
+        - data: Data file path (optional) 
+        - output: Output directory path (optional)
+        
+    Examples
+    --------
+    >>> from argparse import Namespace
+    >>> from frankenz4DESI.config import get_config, _C
+    >>> config = _C.clone()
+    >>> args = Namespace(
+    ...     cfg='config.yaml',
+    ...     opts=['MODEL.KTREE', '30'],
+    ...     model='model.h5',
+    ...     data='data.h5',
+    ...     output='./results'
+    ... )
+    >>> update_config(config, args)
+    >>> print(config.MODEL.KTREE)
+    30
+    """
     if isinstance(args.cfg, str):
         _update_config_from_file(config, args.cfg)
     

@@ -1,4 +1,14 @@
 #!/usr/bin/env python
+"""
+FrankenZ4DESI: A photometric redshift estimation system for HSC galaxy data.
+
+This module implements a K-Nearest Neighbors approach to hierarchical Bayesian
+inference for photometric redshift estimation, specifically optimized for
+Hyper Suprime-Cam (HSC) survey data.
+
+The core algorithm uses ensemble KDTree matching against a library of galaxy
+templates to compute full posterior probability distributions over redshift space.
+"""
 
 import os
 import sys
@@ -18,7 +28,75 @@ from .priors import get_prior
 
 
 class frankenz4DESIKNN(object):
+    """
+    K-Nearest Neighbors photometric redshift estimator for HSC data.
+    
+    This class implements the FrankenZ algorithm adapted for HSC galaxy data,
+    providing robust Bayesian photometric redshift estimation with full PDF outputs.
+    
+    The algorithm works by:
+    1. Loading a library of training galaxies with known spectroscopic redshifts
+    2. Building ensemble KDTree indices for efficient nearest neighbor search
+    3. For each target galaxy, finding similar training galaxies
+    4. Computing Bayesian posteriors over redshift using likelihood and priors
+    5. Generating smoothed redshift PDFs using kernel density estimation
+    
+    Attributes
+    ----------
+    transform : callable
+        Function to transform flux measurements (e.g., to magnitudes)
+    KDTreeList : list
+        List of KDTree indices for ensemble matching
+    K : int
+        Number of KDTree ensembles
+    k : int
+        Number of nearest neighbors per ensemble
+    Nmodels : int
+        Total number of models (K * k)
+    zgrid : np.ndarray
+        Redshift grid for PDF evaluation
+    zsmooth : float
+        Redshift smoothing parameter
+    prior : callable
+        Prior function for Bayesian inference
+    gauss_kde : callable
+        Gaussian KDE function for PDF generation
+    
+    Examples
+    --------
+    >>> from frankenz4DESI.config import get_config
+    >>> from frankenz4DESI.model import frankenz4DESIKNN
+    >>> config = get_config(args)
+    >>> model = frankenz4DESIKNN(config)
+    >>> pdfs = model.predict(flux, flux_err, mask)
+    """
     def __init__(self, config: CN) -> None:
+        """
+        Initialize the FrankenZ4DESI photometric redshift estimator.
+        
+        Parameters
+        ----------
+        config : CN
+            YACS configuration node containing all parameters for the model,
+            including data paths, model parameters, and algorithmic settings.
+            
+        Initializes the following components:
+        - Data transformation function (flux to magnitude/luptitude)
+        - Training data loading and preprocessing
+        - Ensemble KDTree construction for efficient nearest neighbor search
+        - Prior function selection
+        - PDF generation settings
+        - Redshift grid for evaluation
+        
+        Notes
+        -----
+        The initialization process is computationally intensive as it involves:
+        1. Loading and transforming the training data
+        2. Building multiple KDTree indices (one per ensemble)
+        3. Setting up the redshift grid and PDF parameters
+        
+        For large training sets, this may take several minutes to complete.
+        """
         self.transform = get_transfrom(config)
         self._model = load_hdf5(config.DATA.MODEL, name=config.DATA.NAME, transform=self.transform, verbose=config.VERBOSE)
         self.KDTreeList = construct_KDTree(self._model['flux'], self._model['flux_err'], 
@@ -52,6 +130,42 @@ class frankenz4DESIKNN(object):
 
     
     def loglike_for_single_data(self, d: np.ndarray, e: np.ndarray, m: np.ndarray)->Tuple:
+        """
+        Compute log-likelihood for a single galaxy observation.
+        
+        This method performs the core likelihood computation for a single galaxy
+        by finding its nearest neighbors in the model library and computing
+        the log-likelihood of observing the data given each model.
+        
+        Parameters
+        ----------
+        d : np.ndarray
+            Observed flux values for the galaxy (N_bands,)
+        e : np.ndarray
+            Observed flux errors for the galaxy (N_bands,)
+        m : np.ndarray
+            Data quality mask for the galaxy (N_bands,)
+            
+        Returns
+        -------
+        ll : np.ndarray
+            Log-likelihood values for each unique neighbor model
+        Ndim : np.ndarray
+            Effective dimensionality of each model fit
+        chi2 : np.ndarray
+            Chi-square values for each model fit
+        idxs : np.ndarray
+            Indices of unique neighbor models
+        Nidx : int
+            Number of unique neighbor models found
+            
+        Notes
+        -----
+        This method handles observational uncertainties by generating multiple
+        realizations of the data within its error bars (K samples) and finding
+        nearest neighbors for each realization. This provides a robust treatment
+        of photometric uncertainties.
+        """
         d, e, m = list(map(np.atleast_2d, [d, e, m]))
         d_t = np.random.normal(d.repeat(self.K, axis=0), e.repeat(self.K, axis=0))
         f_t, _ = self.transform(d_t, e.repeat(self.K, axis=0))
